@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "termsearch"
+version = "2.0.0"
+description = "Abra qualquer site direto do terminal."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+windows = ["colorama>=0.4.6; platform_system == 'Windows'"]
+
+[project.scripts]
+termsearch = "termsearch_core.cli:main"
+
+[tool.setuptools]
+packages = ["termsearch_core"]
