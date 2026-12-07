@@ -147,6 +147,26 @@ termsearch --version
 termsearch youtube.com
 ```
 
+### Gerenciar a instalação com `pipx`
+
+O `pipx` instala o comando em um ambiente isolado, fora do repositório, e cria um atalho em `~/.local/bin`. Se o comando não for encontrado logo após a instalação:
+
+- abra um terminal novo; ou
+- execute `hash -r` para limpar o cache de comandos do shell;
+- se `~/.local/bin` não estiver no `PATH`, rode `pipx ensurepath` e abra um terminal novo.
+
+O `pipx install .` copia o código para esse ambiente. Depois de alterar o projeto, atualize o comando instalado com:
+
+```bash
+pipx reinstall termsearch
+```
+
+Para remover o comando:
+
+```bash
+pipx uninstall termsearch
+```
+
 ### Windows (opcional)
 
 Em terminais modernos, o suporte a cores já costuma estar disponível. Se estiver usando um console antigo, instale o `colorama` opcional:
