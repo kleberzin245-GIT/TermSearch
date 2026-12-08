@@ -190,6 +190,8 @@ class ExecutableTests(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
         )
         self.assertEqual(result.returncode, 0)
@@ -202,6 +204,8 @@ class ExecutableTests(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
         )
         self.assertEqual(result.returncode, 0)
@@ -214,6 +218,8 @@ class ExecutableTests(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
         )
         self.assertEqual(result.returncode, 0)

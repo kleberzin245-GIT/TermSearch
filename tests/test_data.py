@@ -352,7 +352,7 @@ class MigrationTests(unittest.TestCase):
 class PrettyPathTests(unittest.TestCase):
     def test_home_prefix_is_abbreviated(self):
         path = Path.home() / "meus-dados" / "data.json"
-        self.assertEqual(pretty_path(path), "~/meus-dados/data.json")
+        self.assertEqual(pretty_path(path), str(Path("~/meus-dados/data.json")))
 
     def test_similar_prefix_is_not_abbreviated(self):
         home = Path.home()
