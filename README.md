@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="TermSearch — abra qualquer site direto do terminal" width="900">
+<img src="TermSearch-banner.png" alt="TermSearch — abra qualquer site direto do terminal" width="900">
 
 ### Um atalho entre o seu terminal e a web.
 
