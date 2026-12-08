@@ -60,7 +60,7 @@ class ColorModeTests(unittest.TestCase):
     def test_theme_normalization(self):
         self.assertEqual(normalize_theme("dark"), "escuro")
         self.assertEqual(normalize_theme("CLARO"), "claro")
-        self.assertEqual(normalize_theme("inexistente"), "escuro")
+        self.assertEqual(normalize_theme("inexistente"), "xp")
 
 
 class PanelTableTests(unittest.TestCase):

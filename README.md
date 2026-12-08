@@ -28,7 +28,7 @@ abre o navegador e guarda tudo localmente — **sem conta, sem nuvem, sem compli
 | 🎯 | **Fuzzy search** | Ignora acentos e caixa, entende prefixos, siglas e erros como `gihtub`. |
 | ⚡ | **Prefixos de motor** | `yt: lofi`, `gh: termsearch`, `w: gato`, `maps: café` e motores personalizados. |
 | 🕘 | **Histórico, favoritos e atalhos** | Listas navegáveis com setas, filtro `/`, Enter e fallback por número. |
-| 🎨 | **Quatro temas** | `escuro`, `claro`, `mono` e `neon`, com detecção truecolor/256/16/sem cor. |
+| 🪟 | **Tema XP (padrão)** | Visual Windows XP/Frutiger Aero: barrinha azul com botões `[_][□][X]`, céu e colina verde, e carinhas `:)` `:3` por todo o terminal — mais `escuro`, `claro`, `mono` e `neon`. |
 | 🧱 | **Painéis e tabelas** | Bordas arredondadas, títulos na moldura, colunas inteligentes e truncamento `…`. |
 | 🔐 | **Dados locais** | Um único `~/.termsearch/data.json`, gravação atômica e permissões `0600`. |
 | 📦 | **Zero dependências** | Só a biblioteca padrão; `colorama` é opcional no Windows. |
@@ -254,7 +254,7 @@ Depois de uma lista, use as setas e Enter ou digite o número do item.
 | `termsearch config` | Menu interativo de configuração |
 | `termsearch config navegador <nome\|caminho>` | Define o navegador |
 | `termsearch config busca <google\|duckduckgo>` | Define o motor padrão |
-| `termsearch config tema <escuro\|claro\|mono\|neon>` | Define o tema |
+| `termsearch config tema <xp\|escuro\|claro\|mono\|neon>` | Define o tema (`xp` é o padrão) |
 | `termsearch config animacoes <on\|off>` | Liga ou desliga animações |
 | `termsearch ajuda` | Mostra a ajuda |
 | `termsearch versao` | Mostra a versão |
@@ -275,7 +275,8 @@ Depois de uma lista, use as setas e Enter ou digite o número do item.
 ## Temas e aparência
 
 ```bash
-termsearch config tema escuro   # padrão
+termsearch config tema xp       # padrão, estilo Windows XP :)
+termsearch config tema escuro
 termsearch config tema claro
 termsearch config tema mono
 termsearch config tema neon
@@ -294,7 +295,7 @@ borda, link e trecho destacado. A capacidade do terminal é detectada em camadas
 | 16 cores | terminais básicos | Códigos ANSI clássicos |
 | sem cor | pipe, `NO_COLOR`, `TERM=dumb`, `CLICOLOR=0` | Texto puro, sem ESC |
 
-O banner usa degradê vertical e vira uma versão compacta em terminais estreitos.
+Com o tema `xp` (padrão), o banner e os painéis ganham barrinha de janela estilo Windows XP com botões `[_][□][X]` e carinhas como `:)` e `:3`. O banner usa degradê vertical e vira uma versão compacta em terminais estreitos.
 Painéis têm título na borda e largura adaptativa; tabelas calculam colunas com
 `unicodedata.east_asian_width`, truncam com `…` e alinham números à direita.
 O spinner braille roda em uma thread, é limpo ao terminar e fica desligado em pipe.

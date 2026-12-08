@@ -34,7 +34,7 @@ DEFAULT_CONFIG = {
     "navegador": "padrao",
     "motor_busca": "google",
     "motores_customizados": {},
-    "tema": "escuro",
+    "tema": "xp",
     "animacoes": "on",
 }
 

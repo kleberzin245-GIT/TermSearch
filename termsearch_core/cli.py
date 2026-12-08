@@ -109,7 +109,7 @@ def run(
         stream=stream,
         color=color,
         interactive=interactive,
-        theme=options.theme or "escuro",
+        theme=options.theme or "xp",
     )
     if options.no_animations:
         ui.animations = False
@@ -143,7 +143,7 @@ def run(
     data = loaded.data
     config = data.get("config", {})
     if options.theme is None:
-        ui.set_theme(str(config.get("tema", "escuro")))
+        ui.set_theme(str(config.get("tema", "xp")))
     if options.no_animations or config.get("animacoes", "on") != "on":
         ui.animations = False
     if loaded.warning:

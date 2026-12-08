@@ -11,6 +11,9 @@ e o versionamento segue [SemVer](https://semver.org/lang/pt-BR/).
   3 vezes e ainda sem atalho, com nome livre derivado do domínio.
 - Workflow de testes no GitHub Actions (Linux, macOS e Windows).
 - GIF de demonstração gerado com VHS em `docs/demo.gif` e embutido no README.
+- Tema `xp` como padrão, em estilo Windows XP/Frutiger Aero: barrinha de janela
+  com botões `[_][□][X]` no banner e nos painéis, banner do GitHub redesenhado
+  (céu/colina Bliss) e carinhas (`:)`, `:3`, `:/`, `(>_<)`) nas mensagens de status.
 
 ### Corrigido
 - Descrições muito longas estourando a largura em listas e no Navigator —

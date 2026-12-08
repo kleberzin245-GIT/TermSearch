@@ -60,6 +60,8 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn("S E A R C H", output)
         self.assertIn("2.1.0", output)
         self.assertIn("Abra qualquer site", output)
+        self.assertIn("[_][□][X]", output)
+        self.assertIn(":3", output)
 
     def test_narrow_terminal_uses_compact_banner(self):
         stream = io.StringIO()

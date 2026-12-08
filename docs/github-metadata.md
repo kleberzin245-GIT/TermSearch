@@ -6,13 +6,13 @@ repositório.
 ## Descrição curta
 
 ```text
-Abra qualquer site, atalho ou pesquisa direto do terminal — com busca fuzzy, temas e zero dependências.
+Abra qualquer site, atalho ou pesquisa direto do terminal — com busca fuzzy, visual Windows XP/Frutiger Aero e zero dependências :)
 ```
 
 ## Descrição longa (About)
 
 ```text
-TermSearch é um inicializador de sites e pesquisas para o terminal. Entende URLs, domínios, IPs, localhost:porta, atalhos e prefixos de motor; pesquisa em histórico, favoritos e atalhos com fuzzy search; e se adapta a terminais truecolor, 256, 16 ou sem cor. Python puro, dados locais e nenhuma dependência obrigatória.
+TermSearch é um inicializador de sites e pesquisas para o terminal. Entende URLs, domínios, IPs, localhost:porta, atalhos e prefixos de motor; pesquisa em histórico, favoritos e atalhos com fuzzy search; e se adapta a terminais truecolor, 256, 16 ou sem cor. O tema padrão é `xp`, inspirado no Windows XP/Frutiger Aero, com barrinhas de janela e carinhas sorridentes. Python puro, dados locais e nenhuma dependência obrigatória.
 ```
 
 ## Topics
@@ -30,6 +30,11 @@ no-dependencies
 linux
 macos
 windows
+windows-xp
+frutiger-aero
+y2k
+nostalgia
+kaomoji
 ```
 
 ## Social preview

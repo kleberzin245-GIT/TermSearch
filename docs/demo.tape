@@ -15,6 +15,14 @@ Set FontFamily "Noto Sans Mono"
 Set Theme "Catppuccin Mocha"
 Set TypingSpeed 55ms
 
+Type "termsearch"
+Enter
+Sleep 2200ms
+
+Type "q"
+Enter
+Sleep 900ms
+
 Type "termsearch --version"
 Enter
 Sleep 900ms

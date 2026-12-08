@@ -28,7 +28,7 @@ def _settings_summary(app: App) -> None:
         [
             f"Navegador  {dot}  {app.browser.display_name}",
             f"Busca      {dot}  {engine_name(app)}",
-            f"Tema       {dot}  {config.get('tema', 'escuro')}",
+            f"Tema       {dot}  {config.get('tema', 'xp')}",
             f"Animações  {dot}  {animations}",
             f"Dados      {dot}  {pretty_path(app.store.path)}",
         ],

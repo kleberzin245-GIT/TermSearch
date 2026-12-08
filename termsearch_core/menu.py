@@ -150,12 +150,12 @@ def run_menu(app: App) -> int:
             line = app.ui.ask()
         except EOFError:
             app.ui.blank()
-            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            app.ui.write("  " + app.ui.style("Até logo. :3", "accent"))
             save_readline(history_path)
             return 0
         except KeyboardInterrupt:
             app.ui.blank()
-            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            app.ui.write("  " + app.ui.style("Até logo. :3", "accent"))
             save_readline(history_path)
             return 0
 
@@ -164,7 +164,7 @@ def run_menu(app: App) -> int:
             continue
         command = normalize_command(text)
         if command in MENU_QUIT:
-            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            app.ui.write("  " + app.ui.style("Até logo. :3", "accent"))
             save_readline(history_path)
             return 0
         if command in MENU_CLEAR:
@@ -190,7 +190,7 @@ def run_menu(app: App) -> int:
             dispatch(app, argv)
         except (EOFError, KeyboardInterrupt):
             app.ui.blank()
-            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            app.ui.write("  " + app.ui.style("Até logo. :3", "accent"))
             save_readline(history_path)
             return 0
         except Exception as exc:
