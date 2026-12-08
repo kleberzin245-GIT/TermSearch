@@ -198,6 +198,13 @@ class AliasCommandTests(CommandTestCase):
         self.assertEqual(dispatch(helper.app, ["atalhos", "sugeridos"]), 0)
         self.assertIn("Nenhuma sugestão", helper.output())
 
+    def test_backup_copies_data_file(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["backup"]), 0)
+        backups = list((helper.app.store.path.parent / "backups").glob("*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn("historico", backups[0].read_text(encoding="utf-8"))
+
     def test_stats_shows_counts_and_top(self):
         helper = self.make()
         for _ in range(3):

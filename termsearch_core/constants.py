@@ -155,6 +155,7 @@ COMMAND_ALIASES = {
     "searches": ("pesquisas", "buscas"),
     "motors": ("motores", "motor"),
     "stats": ("stats", "estatisticas"),
+    "backup": ("backup", "copia"),
 }
 
 MENU_QUIT = ("q", "sair", "exit", "quit", "0")

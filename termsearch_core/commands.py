@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from datetime import datetime
 from typing import Any, Iterable, Optional
 
@@ -358,6 +359,7 @@ def _show_help(app: App, args: list[str]) -> int:
     app.ui.help_row("termsearch motores", "lista motores e prefixos")
     app.ui.help_row("termsearch limpar", "apaga histórico e pesquisas")
     app.ui.help_row("termsearch stats", "estatísticas dos seus dados")
+    app.ui.help_row("termsearch backup", "copia seus dados para backups/")
     app.ui.help_row("termsearch ajuda", "mostra esta ajuda")
     app.ui.help_row("termsearch --version", "mostra a versão")
 
@@ -953,6 +955,25 @@ def cmd_stats(app: App, args: list[str]) -> int:
     return 0
 
 
+def cmd_backup(app: App, args: list[str]) -> int:
+    """Copia o data.json atual para backups/ com carimbo de data/hora."""
+    if args:
+        app.ui.error("Uso: termsearch backup")
+        return 2
+    if not app.save():
+        return 1
+    backups = app.store.path.parent / "backups"
+    try:
+        backups.mkdir(parents=True, exist_ok=True)
+        target = backups / f"data-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"
+        shutil.copy2(app.store.path, target)
+    except OSError as exc:
+        app.ui.error(f"Não consegui salvar a cópia: {exc}")
+        return 1
+    app.ui.success(f"Cópia salva: {pretty_path(target)}")
+    return 0
+
+
 def cmd_clear(app: App, args: list[str]) -> int:
     history = app.data.get("historico", [])
     searches = app.data.get("pesquisas", [])
@@ -1319,4 +1340,5 @@ _HANDLERS = {
     "searches": cmd_searches,
     "motors": cmd_motors,
     "stats": cmd_stats,
+    "backup": cmd_backup,
 }

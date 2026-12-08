@@ -11,6 +11,7 @@ e o versionamento segue [SemVer](https://semver.org/lang/pt-BR/).
   3 vezes e ainda sem atalho, com nome livre derivado do domínio.
 - Workflow de testes no GitHub Actions (Linux, macOS e Windows).
 - Comando `stats`: contagens, arquivo de dados e sites mais abertos.
+- Comando `backup`: cópia datada dos seus dados em `backups/`.
 - GIF de demonstração gerado com VHS em `docs/demo.gif` e embutido no README.
 - Tema `xp` como padrão, em estilo Windows XP/Frutiger Aero: barrinha de janela
   com botões `[_][□][X]` no banner e nos painéis, banner do GitHub redesenhado
