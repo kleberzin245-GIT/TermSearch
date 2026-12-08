@@ -53,12 +53,12 @@ class ConsoleTests(unittest.TestCase):
         self.assertTrue(console.color)
 
     def test_banner_contains_name_and_version(self):
-        stream = io.StringIO()
+        stream = TTYStringIO()
         console = Console(stream=stream, color=False, env={"TERM": "xterm"})
         console.banner()
         output = stream.getvalue()
         self.assertIn("S E A R C H", output)
-        self.assertIn("2.0.0", output)
+        self.assertIn("2.1.0", output)
         self.assertIn("Abra qualquer site", output)
 
     def test_narrow_terminal_uses_compact_banner(self):
@@ -74,7 +74,7 @@ class ConsoleTests(unittest.TestCase):
         self.assertNotIn("████", output)
 
     def test_list_item_renders_content(self):
-        stream = io.StringIO()
+        stream = TTYStringIO()
         console = Console(stream=stream, color=False, env={"TERM": "xterm"})
         console.list_item(1, "youtube.com", meta="agora", starred=True)
         output = stream.getvalue()

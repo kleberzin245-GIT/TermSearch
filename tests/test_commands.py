@@ -12,6 +12,7 @@ from termsearch_core.data import (
     append_search,
     default_data,
 )
+from termsearch_core.menu import _completion_candidates
 
 from tests.helpers import FakeApp, FakeBrowser
 
@@ -166,6 +167,36 @@ class AliasCommandTests(CommandTestCase):
         self.assertEqual(
             dispatch(helper.app, ["atalhos", "remover", "naoexiste"]), 1
         )
+
+    def test_suggested_aliases_from_history(self):
+        helper = self.make()
+        for _ in range(3):
+            append_history(helper.app.data, "https://g1.globo.com", "G1")
+        for _ in range(2):
+            append_history(helper.app.data, "https://exemplo.com", "Exemplo")
+        helper.stream.seek(0)
+        helper.stream.truncate(0)
+        self.assertEqual(dispatch(helper.app, ["atalhos", "sugeridos"]), 0)
+        output = helper.output()
+        self.assertIn("ATALHOS SUGERIDOS", output)
+        self.assertIn("g1", output)
+        self.assertIn("3x", output)
+        self.assertNotIn("exemplo.com", output)
+
+    def test_suggested_alias_avoids_taken_name(self):
+        helper = self.make()
+        dispatch(helper.app, ["atalhos", "add", "g1", "outro.site"])
+        for _ in range(3):
+            append_history(helper.app.data, "https://g1.globo.com", "G1")
+        helper.stream.seek(0)
+        helper.stream.truncate(0)
+        self.assertEqual(dispatch(helper.app, ["atalhos", "sugeridos"]), 0)
+        self.assertIn("g12", helper.output())
+
+    def test_suggested_aliases_empty(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["atalhos", "sugeridos"]), 0)
+        self.assertIn("Nenhuma sugestão", helper.output())
 
 
 class ConfigCommandTests(CommandTestCase):
@@ -330,11 +361,28 @@ class OpenEntriesTests(CommandTestCase):
         )
         self.assertEqual(helper.browser.urls, ["https://youtube.com"])
 
-    def test_invalid_single_noninteractive(self):
+    def test_invalid_single_noninteractive_searches_phrase(self):
         helper = self.make()
-        self.assertEqual(dispatch(helper.app, ["bom dia"]), 1)
-        self.assertFalse(helper.browser.urls)
-        self.assertIn("termsearch pesquisar", helper.output())
+        self.assertEqual(dispatch(helper.app, ["bom dia"]), 0)
+        self.assertEqual(
+            helper.browser.urls,
+            ["https://www.google.com/search?q=bom+dia"],
+        )
+        self.assertIn("Pesquisando no Google", helper.output())
+
+    def test_unknown_single_word_searches_instead_of_autocompleting(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["python"]), 0)
+        self.assertEqual(
+            helper.browser.urls,
+            ["https://www.google.com/search?q=python"],
+        )
+
+    def test_typo_shortcut_suggests_and_opens_site(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["gihtub"]), 0)
+        self.assertEqual(helper.browser.urls, ["https://github.com"])
+        self.assertIn("Você quis dizer", helper.output())
 
     def test_invalid_single_interactive_accepts_search(self):
         helper = self.make(interactive=True)
@@ -375,6 +423,124 @@ class OpenEntriesTests(CommandTestCase):
         self.assertIn("Sem conexão aparente", helper.output())
 
 
+class SearchPrefixCommandTests(CommandTestCase):
+    def test_builtin_prefix_opens_named_engine(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["yt:", "lofi"]), 0)
+        self.assertEqual(
+            helper.browser.urls,
+            ["https://www.youtube.com/results?search_query=lofi"],
+        )
+        self.assertIn("Pesquisando no YouTube", helper.output())
+
+    def test_prefix_can_be_attached_to_query(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["gh:termsearch"]), 0)
+        self.assertEqual(
+            helper.browser.urls,
+            ["https://github.com/search?q=termsearch"],
+        )
+
+    def test_custom_search_engine_is_saved_and_used(self):
+        helper = self.make()
+        template = "https://stackoverflow.com/search?q={q}"
+        self.assertEqual(
+            dispatch(helper.app, ["motores", "add", "so", template]), 0
+        )
+        self.assertEqual(
+            helper.app.data["config"]["motores_customizados"]["so"]["url"],
+            template,
+        )
+        self.assertEqual(dispatch(helper.app, ["so:", "erro x"]), 0)
+        self.assertEqual(
+            helper.browser.urls[-1],
+            "https://stackoverflow.com/search?q=erro+x",
+        )
+        self.assertIn("Pesquisando no Stack Overflow", helper.output())
+
+    def test_custom_engine_rejects_unsafe_template(self):
+        helper = self.make()
+        self.assertEqual(
+            dispatch(
+                helper.app,
+                ["motores", "add", "bad", "javascript:alert({q})"],
+            ),
+            2,
+        )
+        self.assertNotIn("bad", helper.app.data["config"]["motores_customizados"])
+
+
+class FindCommandTests(CommandTestCase):
+    def test_global_search_lists_types_and_does_not_open_browser(self):
+        data = self.data_with_recent("https://youtube.com")
+        data["favoritos"].append(
+            {
+                "url": "https://github.com",
+                "rotulo": "GitHub",
+                "data": "2026-12-01T10:00:00",
+            }
+        )
+        append_search(data, "python asyncio")
+        helper = self.make(data=data)
+        self.assertEqual(dispatch(helper.app, ["buscar", "python"]), 0)
+        output = helper.output()
+        self.assertIn("BUSCA LOCAL", output)
+        self.assertIn("python asyncio", output)
+        self.assertIn("pesquisa", output)
+        self.assertFalse(helper.browser.urls)
+
+    def test_global_search_finds_shortcut_and_history(self):
+        data = self.data_with_recent("https://youtube.com")
+        helper = self.make(data=data)
+        self.assertEqual(dispatch(helper.app, ["buscar", "yt"]), 0)
+        output = helper.output()
+        self.assertIn("atalho", output)
+        self.assertIn("youtube.com", output)
+
+    def test_global_search_without_results_suggests_web_search(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["buscar", "assunto-inexistente"]), 0)
+        self.assertIn("Nada encontrado", helper.output())
+        self.assertIn("termsearch pesquisar", helper.output())
+
+    def test_global_search_requires_term(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["buscar"]), 2)
+        self.assertIn("Diga o que buscar", helper.output())
+
+
+class ThemeConfigTests(CommandTestCase):
+    def test_theme_and_animations_are_persisted(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["config", "tema", "neon"]), 0)
+        self.assertEqual(helper.app.data["config"]["tema"], "neon")
+        self.assertEqual(helper.app.ui.theme, "neon")
+        self.assertEqual(dispatch(helper.app, ["config", "animacoes", "off"]), 0)
+        self.assertEqual(helper.app.data["config"]["animacoes"], "off")
+        saved = helper.store.load().data
+        self.assertEqual(saved["config"]["tema"], "neon")
+        self.assertEqual(saved["config"]["animacoes"], "off")
+
+    def test_unknown_theme_is_rejected(self):
+        helper = self.make()
+        self.assertEqual(dispatch(helper.app, ["config", "tema", "xpto"]), 2)
+        self.assertEqual(
+            helper.app.data["config"]["tema"],
+            default_data()["config"]["tema"],
+        )
+
+
+class AutocompleteTests(CommandTestCase):
+    def test_candidates_include_commands_shortcuts_prefixes_and_history(self):
+        data = self.data_with_recent("https://youtube.com")
+        helper = self.make(data=data)
+        candidates = _completion_candidates(helper.app)
+        self.assertIn("historico", candidates)
+        self.assertIn("gh", candidates)
+        self.assertIn("yt:", candidates)
+        self.assertIn("https://youtube.com", candidates)
+
+
 class DispatchTests(CommandTestCase):
     def test_unknown_flag(self):
         helper = self.make()
@@ -391,12 +557,12 @@ class DispatchTests(CommandTestCase):
         output = helper.output()
         self.assertIn("ABRIR E PESQUISAR", output)
         self.assertIn("TermSearch", output)
-        self.assertIn("2.0.0", output)
+        self.assertIn("2.1.0", output)
 
     def test_version(self):
         helper = self.make()
         self.assertEqual(dispatch(helper.app, ["--version"]), 0)
-        self.assertIn("TermSearch 2.0.0", helper.output())
+        self.assertIn("TermSearch 2.1.0", helper.output())
 
 
 if __name__ == "__main__":

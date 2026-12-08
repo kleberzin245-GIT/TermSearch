@@ -132,6 +132,31 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual(data["config"]["motor_busca"], "google")
         self.assertTrue(data["config"]["extra"])
 
+    def test_custom_search_engines_are_validated(self):
+        data = sanitize_data(
+            {
+                "config": {
+                    "motores_customizados": {
+                        "so": {
+                            "nome": "Stack Overflow",
+                            "url": "https://stackoverflow.com/search?q={q}",
+                        },
+                        "bad": "javascript:alert({q})",
+                        "bad2": "https://example.com/search?q={q}&x={q}",
+                    }
+                }
+            }
+        )
+        self.assertEqual(
+            data["config"]["motores_customizados"],
+            {
+                "so": {
+                    "nome": "Stack Overflow",
+                    "url": "https://stackoverflow.com/search?q={q}",
+                }
+            },
+        )
+
     def test_search_history_accepts_legacy_strings(self):
         data = sanitize_data({"pesquisas": ["python", {"texto": "asyncio"}]})
         self.assertEqual(
@@ -206,6 +231,17 @@ class HistoryTests(unittest.TestCase):
         append_search(data, "python")
         self.assertEqual(len(data["pesquisas"]), 1)
         self.assertEqual(unique_searches(data["pesquisas"])[0]["texto"], "python")
+        self.assertEqual(data["pesquisas"][0]["frequencia"], 2)
+
+    def test_history_tracks_frequency(self):
+        data = default_data()
+        append_history(data, "https://youtube.com")
+        append_history(data, "https://youtube.com")
+        self.assertEqual(data["historico"][-1]["frequencia"], 2)
+
+    def test_legacy_search_entries_receive_frequency(self):
+        data = sanitize_data({"pesquisas": ["python"]})
+        self.assertEqual(data["pesquisas"][0]["frequencia"], 1)
 
     def test_append_search_accepts_legacy_strings(self):
         data = default_data()
@@ -301,7 +337,7 @@ class MigrationTests(unittest.TestCase):
 
         self.assertIsNone(result.warning)
         data = result.data
-        self.assertEqual(data["versao_dados"], 2)
+        self.assertEqual(data["versao_dados"], 3)
         self.assertEqual(data["pesquisas"], [])
         self.assertEqual(data["historico"][0]["rotulo"], "YouTube")
         self.assertEqual(data["favoritos"][0]["url"], "https://github.com")

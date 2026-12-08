@@ -13,6 +13,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 from .constants import (
     DATA_DIR_ENV,
+    DATA_VERSION,
     DEFAULT_CONFIG,
     DEFAULT_SHORTCUTS,
     MAX_HISTORY,
@@ -27,8 +28,10 @@ from .sites import (
     is_search_url,
     label,
     strip_controls,
+    sanitize_search_engines,
     valid_alias,
 )
+from .visual import normalize_theme
 
 
 class DataError(Exception):
@@ -50,13 +53,15 @@ def default_data_dir(environ: Optional[Mapping[str, str]] = None) -> Path:
 
 
 def default_data() -> dict[str, Any]:
+    config = dict(DEFAULT_CONFIG)
+    config["motores_customizados"] = {}
     return {
-        "versao_dados": 2,
+        "versao_dados": DATA_VERSION,
         "historico": [],
         "favoritos": [],
         "pesquisas": [],
         "atalhos": dict(DEFAULT_SHORTCUTS),
-        "config": dict(DEFAULT_CONFIG),
+        "config": config,
     }
 
 
@@ -75,10 +80,15 @@ def _clean_entry(raw: Any) -> Optional[dict[str, str]]:
         rotulo = label(url)
     rotulo = clean_text(rotulo)[:300] or label(url)
     data = raw.get("data")
+    try:
+        frequency = max(1, int(raw.get("frequencia", raw.get("frequency", 1))))
+    except (TypeError, ValueError, OverflowError):
+        frequency = 1
     return {
         "url": url,
         "rotulo": rotulo,
         "data": data if isinstance(data, str) else "",
+        "frequencia": frequency,
     }
 
 
@@ -123,6 +133,20 @@ def _sanitize_config(raw: Any) -> dict[str, Any]:
     engine = raw.get("motor_busca")
     if isinstance(engine, str) and engine in SEARCH_ENGINES:
         config["motor_busca"] = engine
+    theme = raw.get("tema")
+    if isinstance(theme, str):
+        config["tema"] = normalize_theme(theme)
+    animations = raw.get("animacoes")
+    if isinstance(animations, bool):
+        config["animacoes"] = "on" if animations else "off"
+    elif isinstance(animations, str):
+        config["animacoes"] = (
+            "on" if animations.strip().casefold() in ("on", "sim", "true", "1")
+            else "off"
+        )
+    config["motores_customizados"] = sanitize_search_engines(
+        raw.get("motores_customizados")
+    )
     for key, value in raw.items():
         if key not in config:
             config[key] = value
@@ -136,9 +160,16 @@ def _iter_search_entries(raw: Any) -> Iterable[dict[str, str]]:
     for item in raw:
         if isinstance(item, str):
             text, date = item, ""
+            frequency = 1
         elif isinstance(item, Mapping):
             text = item.get("texto")
             date = item.get("data", "")
+            try:
+                frequency = max(
+                    1, int(item.get("frequencia", item.get("frequency", 1)))
+                )
+            except (TypeError, ValueError, OverflowError):
+                frequency = 1
         else:
             continue
         if not isinstance(text, str):
@@ -149,6 +180,7 @@ def _iter_search_entries(raw: Any) -> Iterable[dict[str, str]]:
         yield {
             "texto": text,
             "data": date if isinstance(date, str) else "",
+            "frequencia": frequency,
         }
 
 
@@ -173,7 +205,7 @@ def sanitize_data(raw: Any) -> dict[str, Any]:
             "config",
         }
     }
-    data["versao_dados"] = 2
+    data["versao_dados"] = DATA_VERSION
     data["historico"] = _sanitize_entries(raw.get("historico"), MAX_HISTORY)
     data["favoritos"] = _dedupe_entries(
         _sanitize_entries(raw.get("favoritos"))
@@ -300,26 +332,39 @@ def append_history(
     data: dict[str, Any], url: str, rotulo: Optional[str] = None
 ) -> None:
     text = clean_text(rotulo) if isinstance(rotulo, str) else ""
-    data.setdefault("historico", []).append(
+    history = data.setdefault("historico", [])
+    previous = 0
+    for entry in history:
+        if isinstance(entry, Mapping) and str(entry.get("url", "")).casefold() == url.casefold():
+            try:
+                previous = max(previous, int(entry.get("frequencia", 1)))
+            except (TypeError, ValueError, OverflowError):
+                previous = max(previous, 1)
+    history.append(
         {
             "url": url,
             "rotulo": text[:300] or label(url),
             "data": _now_iso(),
+            "frequencia": previous + 1,
         }
     )
-    data["historico"] = data["historico"][-MAX_HISTORY:]
+    data["historico"] = history[-MAX_HISTORY:]
 
 
 def append_search(data: dict[str, Any], query: str) -> None:
     cleaned = clean_text(query)
     if not cleaned:
         return
-    searches = [
-        entry
-        for entry in _iter_search_entries(data.setdefault("pesquisas", []))
-        if fold(entry["texto"]) != fold(cleaned)
-    ]
-    searches.append({"texto": cleaned[:300], "data": _now_iso()})
+    previous = 1
+    searches = []
+    for entry in _iter_search_entries(data.setdefault("pesquisas", [])):
+        if fold(entry["texto"]) == fold(cleaned):
+            previous = max(previous, entry.get("frequencia", 1)) + 1
+            continue
+        searches.append(entry)
+    searches.append(
+        {"texto": cleaned[:300], "data": _now_iso(), "frequencia": previous}
+    )
     data["pesquisas"] = searches[-MAX_SEARCHES:]
 
 

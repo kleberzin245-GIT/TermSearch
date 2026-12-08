@@ -54,15 +54,23 @@ class GlobalOptionsTests(unittest.TestCase):
         )
         self.assertEqual(tokens, ["pesquisar", "--não-é-flag"])
 
+    def test_theme_and_animation_options(self):
+        options, tokens = parse_global_options(
+            ["--tema", "neon", "--sem-animacoes", "gh"]
+        )
+        self.assertEqual(options.theme, "neon")
+        self.assertTrue(options.no_animations)
+        self.assertEqual(tokens, ["gh"])
+
 
 class CliTests(CliTestCase):
     def test_version(self):
         self.assertEqual(self.run_cli(["--version"]), 0)
-        self.assertEqual(self.output().strip(), "TermSearch 2.0.0")
+        self.assertEqual(self.output().strip(), "TermSearch 2.1.0")
 
     def test_version_command(self):
         self.assertEqual(self.run_cli(["versao"]), 0)
-        self.assertEqual(self.output().strip(), "TermSearch 2.0.0")
+        self.assertEqual(self.output().strip(), "TermSearch 2.1.0")
 
     def test_help_does_not_create_data_file(self):
         self.assertEqual(self.run_cli(["--help"]), 0)
@@ -185,7 +193,7 @@ class ExecutableTests(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(result.returncode, 0)
-        self.assertIn("TermSearch 2.0.0", result.stdout)
+        self.assertIn("TermSearch 2.1.0", result.stdout)
 
     def test_module_version(self):
         result = subprocess.run(
@@ -197,7 +205,7 @@ class ExecutableTests(unittest.TestCase):
             timeout=20,
         )
         self.assertEqual(result.returncode, 0)
-        self.assertIn("TermSearch 2.0.0", result.stdout)
+        self.assertIn("TermSearch 2.1.0", result.stdout)
 
     def test_script_help(self):
         result = subprocess.run(

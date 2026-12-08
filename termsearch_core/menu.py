@@ -5,11 +5,19 @@ from __future__ import annotations
 import os
 import shlex
 import traceback
+from typing import Optional
 
 from .app import App
 from .commands import dispatch
-from .constants import DEBUG_ENV, MENU_CLEAR, MENU_QUIT
+from .constants import (
+    COMMAND_ALIASES,
+    DEBUG_ENV,
+    DEFAULT_PREFIX_SEARCHES,
+    MENU_CLEAR,
+    MENU_QUIT,
+)
 from .data import format_date, unique_recent
+from .interactive import configure_readline, is_tty, save_readline
 from .sites import clean_text, normalize_command
 
 
@@ -31,14 +39,18 @@ def _browser_short_name(app: App) -> str:
 def _dashboard(app: App) -> None:
     recent_all = unique_recent(app.data.get("historico", []), limit=None)
     if _is_first_run(app):
-        app.ui.section("Primeiros passos")
-        app.ui.hint("Digite um site ou atalho e pressione Enter.")
         dot = app.ui.symbol("·", "-")
-        app.ui.hint(
-            f"Exemplos: youtube.com  {dot}  github.com  {dot}  gh"
+        app.ui.panel(
+            "Primeiros passos",
+            [
+                "Digite um site ou atalho e pressione Enter.",
+                f"Exemplos: youtube.com  {dot}  github.com  {dot}  gh",
+                'Pesquise: pesquisar "python asyncio"',
+                "Busca local: buscar python",
+                "Ajuda completa: ?",
+            ],
+            footer="Enter para começar",
         )
-        app.ui.hint('Pesquise: pesquisar "python asyncio"')
-        app.ui.hint("Ajuda completa: ?")
     else:
         recent = recent_all[:5]
         total = len(recent_all)
@@ -76,20 +88,75 @@ def _dashboard(app: App) -> None:
     app.ui.blank()
 
 
+def _completion_candidates(app: App) -> list[str]:
+    """Nomes disponíveis para TAB: comandos, atalhos, prefixos e sites."""
+    candidates: list[str] = []
+    for aliases in COMMAND_ALIASES.values():
+        candidates.extend(aliases)
+    candidates.extend(str(name) for name in app.data.get("atalhos", {}))
+    candidates.extend(f"{prefix}:" for prefix in DEFAULT_PREFIX_SEARCHES)
+    candidates.extend(
+        f"{prefix}:" for prefix in app.data.get("config", {}).get(
+            "motores_customizados", {}
+        )
+    )
+    for entry in unique_recent(app.data.get("historico", []), limit=30):
+        url = str(entry.get("url", ""))
+        rotulo = str(entry.get("rotulo", ""))
+        if url:
+            candidates.append(url)
+        if rotulo:
+            candidates.append(rotulo)
+    seen: set[str] = set()
+    unique: list[str] = []
+    for item in candidates:
+        key = item.casefold()
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def _make_completer(app: App):
+    def complete(text: str, state: int) -> Optional[str]:
+        folded = text.casefold()
+        matches = [
+            item
+            for item in _completion_candidates(app)
+            if item.casefold().startswith(folded)
+        ]
+        return matches[state] if state < len(matches) else None
+
+    return complete
+
+
 def run_menu(app: App) -> int:
     app.in_menu = True
     app.ui.banner()
     _dashboard(app)
+    history_path = None
+    if (
+        app.ui.interactive
+        and is_tty(getattr(app.ui, "stdin", None))
+        and is_tty(app.ui.stream)
+    ):
+        try:
+            history_path = str(app.store.path.parent / "history")
+        except (AttributeError, OSError):
+            history_path = None
+        configure_readline(history_path, _make_completer(app))
     while True:
         try:
             line = app.ui.ask()
         except EOFError:
             app.ui.blank()
-            app.ui.write("  " + app.ui.style("Até logo.", "cyan"))
+            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            save_readline(history_path)
             return 0
         except KeyboardInterrupt:
             app.ui.blank()
-            app.ui.write("  " + app.ui.style("Até logo.", "cyan"))
+            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            save_readline(history_path)
             return 0
 
         text = line.strip()
@@ -97,7 +164,8 @@ def run_menu(app: App) -> int:
             continue
         command = normalize_command(text)
         if command in MENU_QUIT:
-            app.ui.write("  " + app.ui.style("Até logo.", "cyan"))
+            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            save_readline(history_path)
             return 0
         if command in MENU_CLEAR:
             app.ui.clear()
@@ -122,7 +190,8 @@ def run_menu(app: App) -> int:
             dispatch(app, argv)
         except (EOFError, KeyboardInterrupt):
             app.ui.blank()
-            app.ui.write("  " + app.ui.style("Até logo.", "cyan"))
+            app.ui.write("  " + app.ui.style("Até logo.", "accent"))
+            save_readline(history_path)
             return 0
         except Exception as exc:
             if os.environ.get(DEBUG_ENV):

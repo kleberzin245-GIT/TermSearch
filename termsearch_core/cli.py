@@ -23,13 +23,18 @@ class GlobalOptions:
     no_color: bool = False
     show_help: bool = False
     show_version: bool = False
+    theme: Optional[str] = None
+    no_animations: bool = False
 
 
 def parse_global_options(argv: list[str]) -> tuple[GlobalOptions, list[str]]:
     options = GlobalOptions()
     remaining: list[str] = []
     literal = False
-    for token in argv:
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        index += 1
         if literal:
             remaining.append(token)
             continue
@@ -38,6 +43,16 @@ def parse_global_options(argv: list[str]) -> tuple[GlobalOptions, list[str]]:
             continue
         if token in ("--no-color", "--sem-cor"):
             options.no_color = True
+            continue
+        if token in ("--sem-animacoes", "--sem-animações", "--no-animations"):
+            options.no_animations = True
+            continue
+        if token in ("--tema", "--theme") and index < len(argv):
+            options.theme = argv[index]
+            index += 1
+            continue
+        if token.startswith(("--tema=", "--theme=")):
+            options.theme = token.split("=", 1)[1]
             continue
         if token in ("--help", "-h", "--ajuda", "-?"):
             options.show_help = True
@@ -94,7 +109,10 @@ def run(
         stream=stream,
         color=color,
         interactive=interactive,
+        theme=options.theme or "escuro",
     )
+    if options.no_animations:
+        ui.animations = False
     data_store = store or DataStore()
 
     if options.show_version:
@@ -123,6 +141,11 @@ def run(
 
     loaded = data_store.load()
     data = loaded.data
+    config = data.get("config", {})
+    if options.theme is None:
+        ui.set_theme(str(config.get("tema", "escuro")))
+    if options.no_animations or config.get("animacoes", "on") != "on":
+        ui.animations = False
     if loaded.warning:
         ui.warning(loaded.warning)
         ui.blank()

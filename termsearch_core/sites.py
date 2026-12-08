@@ -6,10 +6,10 @@ import ipaddress
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Mapping, Optional
+from typing import Any, Mapping, Optional
 from urllib.parse import parse_qs, quote_plus, urlsplit
 
-from .constants import MAX_ALIAS_LENGTH, SEARCH_ENGINES
+from .constants import DEFAULT_PREFIX_SEARCHES, MAX_ALIAS_LENGTH, SEARCH_ENGINES
 
 _WORD_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$", re.IGNORECASE)
 _ALIAS_RE = re.compile(
@@ -33,6 +33,16 @@ class Target:
     url: str
     autocompletado: bool = False
     atalho: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SearchRequest:
+    """Pesquisa que escolheu um motor por prefixo."""
+
+    prefix: str
+    name: str
+    query: str
+    url: str
 
 
 def strip_controls(text: str) -> str:
@@ -223,6 +233,86 @@ def build_search_url(query: str, engine: str = "google") -> Optional[str]:
         return None
     info = SEARCH_ENGINES.get(engine) or SEARCH_ENGINES["google"]
     return info["url"].format(consulta=quote_plus(cleaned))
+
+
+def _search_template(value: Any) -> Optional[tuple[str, str]]:
+    if isinstance(value, Mapping):
+        template = value.get("url")
+        name = value.get("nome")
+    else:
+        template = value
+        name = None
+    if not isinstance(template, str) or template.count("{q}") != 1:
+        return None
+    if any(char in template for char in "\r\n\x00"):
+        return None
+    try:
+        parsed = urlsplit(template.replace("{q}", "termo"))
+    except ValueError:
+        return None
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or not valid_hostname(parsed.hostname)
+        or not _port_ok(parsed)
+    ):
+        return None
+    safe_name = clean_text(name) if isinstance(name, str) else ""
+    return safe_name, template
+
+
+def parse_search_prefix(
+    text: str,
+    custom_prefixes: Optional[Mapping[str, Any]] = None,
+) -> Optional[SearchRequest]:
+    """Interpreta ``prefixo: consulta`` com motores internos ou do usuário."""
+    match = re.match(r"^\s*([a-zA-Z][a-zA-Z0-9_-]{0,19}):\s*(.*?)\s*$", text)
+    if not match:
+        return None
+    prefix, query = match.group(1).casefold(), clean_text(match.group(2))
+    if not query:
+        return None
+
+    entries: dict[str, Any] = dict(DEFAULT_PREFIX_SEARCHES)
+    if isinstance(custom_prefixes, Mapping):
+        for key, value in custom_prefixes.items():
+            if isinstance(key, str) and valid_alias(key):
+                entries[key.casefold()] = value
+    if prefix not in entries:
+        return None
+    parsed = _search_template(entries[prefix])
+    if parsed is None:
+        return None
+    configured_name, template = parsed
+    fallback_name = DEFAULT_PREFIX_SEARCHES.get(prefix, {}).get("nome", prefix)
+    return SearchRequest(
+        prefix=prefix,
+        name=configured_name or fallback_name,
+        query=query,
+        url=template.replace("{q}", quote_plus(query)),
+    )
+
+
+def sanitize_search_engines(raw: Any) -> dict[str, dict[str, str]]:
+    """Mantém apenas prefixos e templates HTTP(S) válidos nos dados locais."""
+    if not isinstance(raw, Mapping):
+        return {}
+    clean: dict[str, dict[str, str]] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str):
+            continue
+        prefix = key.strip().casefold()
+        if not valid_alias(prefix):
+            continue
+        parsed = _search_template(value)
+        if parsed is None:
+            continue
+        name, template = parsed
+        fallback = DEFAULT_PREFIX_SEARCHES.get(prefix, {}).get("nome", prefix.upper())
+        clean[prefix] = {"nome": name or fallback, "url": template}
+    return clean
 
 
 def search_query(url: str) -> Optional[str]:

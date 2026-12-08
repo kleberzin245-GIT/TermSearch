@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
 
 from .app import App
 from .constants import (
     APP_NAME,
     COMMAND_ALIASES,
     DATA_DIR_ENV,
+    DEFAULT_PREFIX_SEARCHES,
     DEFAULT_SHORTCUTS,
     RESERVED_ALIASES,
     VERSION,
@@ -24,18 +25,24 @@ from .data import (
     unique_recent,
     unique_searches,
 )
+from .interactive import Navigator, is_tty
 from .settings import cmd_config, engine_name as _engine_name
+from .smart_search import interpret_input, rank_candidates
 from .sites import (
     Target,
     build_search_url,
     clean_text,
+    fold,
     is_local_url,
     label,
     matches,
     normalize_command,
     parse_target,
+    parse_search_prefix,
     resolve,
+    sanitize_search_engines,
     search_query,
+    strip_controls,
     valid_alias,
 )
 
@@ -65,6 +72,12 @@ def dispatch(app: App, argv: list[str]) -> int:
         app.ui.error(f"Opção desconhecida: {clean_text(tokens[0])}")
         app.ui.hint("Use --help para ver as opções disponíveis.")
         return 2
+    config = app.data.get("config", {})
+    request = parse_search_prefix(
+        " ".join(tokens), config.get("motores_customizados", {})
+    )
+    if request is not None:
+        return _search_request(app, request.query, request.url, request.name)
     return open_entries(app, tokens)
 
 
@@ -84,11 +97,13 @@ def _open_targets(app: App, targets: Iterable[Target]) -> int:
     if (
         app.interactive
         and not all(is_local_url(target.url) for target in ordered)
-        and not app.browser.network_available()
     ):
-        app.ui.warning(
-            "Sem conexão aparente. Vou tentar abrir mesmo assim."
-        )
+        with app.ui.spinner("Verificando conexão…"):
+            online = app.browser.network_available()
+        if not online:
+            app.ui.warning(
+                "Sem conexão aparente. Vou tentar abrir mesmo assim."
+            )
 
     failures = 0
     opened_any = False
@@ -147,60 +162,131 @@ def _open_one(app: App, url: str) -> int:
 
 
 def open_entries(app: App, tokens: list[str]) -> int:
-    """Interpreta uma ou mais entradas, com desambiguação de frases."""
-    raw_entries = [token for token in tokens if clean_text(token)]
+    """Interpreta entradas: sites claros abrem; o resto vira pesquisa."""
+    originals = [token for token in tokens if clean_text(token)]
+    raw_entries = [clean_text(token) for token in originals]
     if not raw_entries:
         app.ui.warning("Você não digitou nenhum site.")
         return 2
-
-    entries = [clean_text(token) for token in raw_entries]
-    resolved: list[tuple[str, Optional[Target]]] = [
-        (display, resolve(raw, app.data.get("atalhos", {})))
-        for raw, display in zip(raw_entries, entries)
-    ]
-    invalid = [entry for entry, target in resolved if target is None]
-    valid = [target for _, target in resolved if target is not None]
-    phrase = " ".join(entries)
-
-    if len(entries) > 1 and app.interactive:
-        if invalid:
-            app.ui.warning("Alguns itens não parecem ser endereços de sites.")
-            if app.ui.confirm(f'Pesquisar a frase "{phrase}" na web?', True):
-                return _search(app, phrase)
-            for item in invalid:
-                app.ui.error(f'"{item}" não parece ser um site.')
-            if not valid:
-                return 1
-            return _open_targets(app, valid)
-        if all(target.autocompletado and not target.atalho for target in valid):
-            app.ui.info("Várias palavras detectadas. O que você prefere?")
-            app.ui.write(
-                "  "
-                + app.ui.style("1", "cyan")
-                + ") Abrir como sites: "
-                + ", ".join(label(target.url) for target in valid)
+    shortcuts = app.data.get("atalhos", {})
+    for original in originals:
+        if strip_controls(original) != original:
+            app.ui.error(
+                "A entrada contém caracteres de controle e não parece segura."
             )
-            app.ui.write(
-                "  "
-                + app.ui.style("2", "cyan")
-                + f') Pesquisar "{phrase}" em {_engine_name(app)}'
-            )
-            choice = app.ui.ask("  Escolha [1]: ").strip()
-            if choice == "2":
-                return _search(app, phrase)
-
-    if invalid:
-        for item in invalid:
-            app.ui.error(f'"{item}" não parece ser o endereço de um site.')
-            if app.interactive and len(entries) == 1:
-                if app.ui.confirm("Quer pesquisar isso na web?", True):
-                    return _search(app, item)
-            elif not app.interactive:
-                escaped = item.replace('"', '\\"')
-                app.ui.hint(f'Para pesquisar: termsearch pesquisar "{escaped}"')
-        if not valid:
             return 1
+    interpretations = [
+        interpret_input(entry, shortcuts) for entry in raw_entries
+    ]
+
+    if len(raw_entries) == 1:
+        decision = interpretations[0]
+        original = raw_entries[0]
+        if decision.kind == "search" and (
+            "://" in original or original.startswith("//")
+        ):
+            app.ui.error(f'"{original}" não parece ser um endereço válido.')
+            app.ui.hint("Endereços com usuário, senha ou esquema inválido não abrem.")
+            return 1
+        return _open_entries_single(app, original, shortcuts)
+
+    valid = [
+        decision.target
+        for decision in interpretations
+        if decision.kind == "site" and decision.target is not None
+    ]
+    if len(valid) != len(interpretations):
+        phrase = " ".join(raw_entries)
+        app.ui.info(f'Interpretando como pesquisa: "{phrase}"')
+        return _search(app, phrase)
+    for decision in interpretations:
+        if decision.note:
+            app.ui.info(decision.note)
+    if app.interactive and all(
+        target.autocompletado and not target.atalho for target in valid
+    ):
+        phrase = " ".join(raw_entries)
+        app.ui.info("Várias palavras detectadas. O que você prefere?")
+        app.ui.write(
+            "  "
+            + app.ui.style("1", "accent")
+            + ") Abrir como sites: "
+            + ", ".join(label(target.url) for target in valid)
+        )
+        app.ui.write(
+            "  "
+            + app.ui.style("2", "accent")
+            + f') Pesquisar "{phrase}" em {_engine_name(app)}'
+        )
+        choice = app.ui.ask("  Escolha [1]: ").strip()
+        if choice == "2":
+            return _search(app, phrase)
     return _open_targets(app, valid)
+
+
+def _search_request(app: App, query: str, url: Optional[str], name: str) -> int:
+    """Abre uma pesquisa já montada por prefixo de motor."""
+    cleaned = clean_text(query)
+    if not cleaned or not url:
+        app.ui.warning("Digite algo para pesquisar.")
+        return 2
+    ellipsis = app.ui.symbol("…", "...")
+    app.ui.info(
+        f'Pesquisando no {clean_text(name) or _engine_name(app)}: '
+        f'"{cleaned}"{ellipsis}'
+    )
+    status = _open_one(app, url)
+    if status == 0 and search_query(url) is None:
+        append_search(app.data, cleaned)
+        app.save()
+    return status
+
+
+def _choose_input_kind(app: App, word: str) -> Optional[str]:
+    """Em TTY real, deixa o usuário escolher entre pesquisar e abrir o site."""
+    target = parse_target(word)
+    if not (
+        target is not None
+        and app.interactive
+        and is_tty(getattr(app.ui, "stdin", None))
+        and is_tty(app.ui.stream)
+    ):
+        return None
+    options = [
+        ("search", f'Pesquisar "{word}" na web'),
+        ("site", f"Abrir {label(target.url)}"),
+    ]
+    nav = Navigator(
+        options,
+        title=f'Como interpretar "{word}"?',
+        stdin=app.ui.stdin,
+        stdout=app.ui.stream,
+        unicode=app.ui.unicode,
+        match=lambda item, text: fold(text) in fold(item[1]),
+        render=lambda item, number: f"{number}. {item[1]}",
+        footer="Enter confirmar",
+    )
+    selected = nav.run()
+    if selected is None:
+        return "cancel"
+    return options[selected][0]
+
+
+def _open_entries_single(app: App, word: str, shortcuts: dict) -> int:
+    decision = interpret_input(word, shortcuts)
+    if decision.note:
+        app.ui.info(decision.note)
+    if decision.kind == "site" and decision.target is not None:
+        return _open_targets(app, [decision.target])
+    choice = _choose_input_kind(app, word)
+    if choice == "site":
+        target = parse_target(word)
+        if target is not None:
+            app.ui.info(f"Abrindo {label(target.url)}.")
+            return _open_targets(app, [target])
+    if choice == "cancel":
+        return 0
+    return _search(app, decision.query)
 
 
 def _search(app: App, phrase: str) -> int:
@@ -214,7 +300,7 @@ def _search(app: App, phrase: str) -> int:
         app.ui.error("Não consegui montar a pesquisa.")
         return 1
     ellipsis = app.ui.symbol("…", "...")
-    app.ui.info(f'Pesquisando "{cleaned}" em {_engine_name(app)}{ellipsis}')
+    app.ui.info(f'Pesquisando no {_engine_name(app)}: "{cleaned}"{ellipsis}')
     return _open_one(app, url)
 
 
@@ -245,6 +331,8 @@ def _show_help(app: App, args: list[str]) -> int:
     app.ui.help_row("termsearch gh", "usa um atalho rápido")
     app.ui.help_row("termsearch youtube github", "abre vários sites")
     app.ui.help_row('termsearch pesquisar "termo"', "pesquisa na web")
+    app.ui.help_row("termsearch yt: lofi", "pesquisa no YouTube")
+    app.ui.help_row("termsearch buscar python", "busca local em tudo")
     app.ui.help_row("termsearch historico [filtro]", "últimos sites")
     app.ui.help_row("termsearch pesquisas [filtro]", "últimas pesquisas")
 
@@ -258,11 +346,15 @@ def _show_help(app: App, args: list[str]) -> int:
     app.ui.help_row("termsearch atalhos", "lista os atalhos rápidos")
     app.ui.help_row("termsearch atalhos add nome site", "cria ou atualiza um atalho")
     app.ui.help_row("termsearch atalhos remover nome", "remove um atalho")
+    app.ui.help_row("termsearch atalhos sugeridos", "sugere atalhos dos sites mais usados")
 
     app.ui.section("CONFIGURAÇÃO")
     app.ui.help_row("termsearch config", "configurações interativas")
     app.ui.help_row("termsearch config navegador chrome", "define o navegador")
     app.ui.help_row("termsearch config busca duckduckgo", "define o motor de busca")
+    app.ui.help_row("termsearch config tema neon", "muda o tema visual")
+    app.ui.help_row("termsearch config animacoes off", "desliga animações")
+    app.ui.help_row("termsearch motores", "lista motores e prefixos")
     app.ui.help_row("termsearch limpar", "apaga histórico e pesquisas")
     app.ui.help_row("termsearch ajuda", "mostra esta ajuda")
     app.ui.help_row("termsearch --version", "mostra a versão")
@@ -289,6 +381,20 @@ def _show_version(app: App, args: list[str]) -> int:
 
 def _render_history(app: App, entries: list[dict], query: str = "") -> None:
     favorites = favorite_urls(app.data)
+    if not app.interactive:
+        rows = []
+        for index, entry in enumerate(entries, 1):
+            url = str(entry.get("url", ""))
+            star = app.ui.symbol("★", "*") if url.casefold() in favorites else ""
+            rows.append(
+                [
+                    str(index),
+                    f"{star} {entry.get('rotulo') or label(url)}".strip(),
+                    format_date(str(entry.get("data", ""))),
+                ]
+            )
+        app.ui.table(["#", "Site", "Quando"], rows)
+        return
     for index, entry in enumerate(entries, 1):
         url = str(entry.get("url", ""))
         app.ui.list_item(
@@ -300,9 +406,43 @@ def _render_history(app: App, entries: list[dict], query: str = "") -> None:
         )
 
 
+def _entry_match(entry: dict, query: str) -> bool:
+    haystack = fold(f"{entry.get('rotulo', '')} {entry.get('url', '')}")
+    return fold(query) in haystack
+
+
+def _navigate_entries(
+    app: App, entries: list[dict], title: str, action: str
+) -> Optional[int]:
+    """Abre seletor de setas em TTY real; devolve None quando não aplicável."""
+    if not (
+        app.interactive
+        and is_tty(getattr(app.ui, "stdin", None))
+        and is_tty(app.ui.stream)
+    ):
+        return None
+    nav = Navigator(
+        entries,
+        title=title,
+        stdin=app.ui.stdin,
+        stdout=app.ui.stream,
+        unicode=app.ui.unicode,
+        match=_entry_match,
+        render=lambda entry, number: (
+            f"{number:>3}  {entry.get('rotulo') or label(str(entry.get('url', '')))}"
+            f"  {format_date(str(entry.get('data', '')))}"
+        ),
+        footer=f"Enter {action}",
+    )
+    return nav.run()
+
+
 def _offer_open(app: App, entries: list[dict], noun: str = "abrir") -> int:
     if not app.interactive or not entries:
         return 0
+    selected = _navigate_entries(app, entries, "Escolha um item", "abrir")
+    if selected is not None:
+        return _open_one(app, str(entries[selected].get("url", "")))
     response = app.ui.ask(
         f"\n  Digite o número para {noun} (Enter para voltar): "
     ).strip()
@@ -313,6 +453,23 @@ def _offer_open(app: App, entries: list[dict], noun: str = "abrir") -> int:
         return 1
     entry = entries[int(response) - 1]
     return _open_one(app, str(entry.get("url", "")))
+
+
+def _offer_search(app: App, entries: list[dict]) -> int:
+    if not app.interactive:
+        return 0
+    selected = _navigate_entries(app, entries, "Pesquisas recentes", "pesquisar")
+    if selected is not None:
+        return _search(app, str(entries[selected].get("texto", "")))
+    response = app.ui.ask(
+        "\n  Número para pesquisar de novo (Enter para voltar): "
+    ).strip()
+    if not response:
+        return 0
+    if not response.isdigit() or not 1 <= int(response) <= len(entries):
+        app.ui.warning("Número inválido.")
+        return 1
+    return _search(app, str(entries[int(response) - 1].get("texto", "")))
 
 
 def cmd_history(app: App, args: list[str]) -> int:
@@ -562,13 +719,98 @@ def _list_aliases(app: App, query: str = "") -> int:
                 "Crie com: termsearch atalhos add nome site.com",
             )
         return 0
-    for name, url in items:
-        app.ui.alias_row(name, label(url))
+    if not app.interactive:
+        app.ui.table(
+            ["Atalho", "Destino"],
+            [[name, label(url)] for name, url in items],
+        )
+    else:
+        for name, url in items:
+            app.ui.alias_row(name, label(url))
     dot = app.ui.symbol("·", "-")
     app.ui.hint(
         f"Criar: atalhos add nome site.com  {dot}  "
         "Remover: atalhos remover nome"
     )
+    return 0
+
+
+def _suggested_alias_name(url: str, taken: set[str]) -> str:
+    """Deriva um nome de atalho livre a partir do domínio."""
+    host = label(url).split(":")[0]
+    slug = "".join(
+        char for char in fold(host.split(".")[0]) if char.isalnum() or char in "-_"
+    ).strip("-_")
+    if not slug:
+        slug = "site"
+    candidates = [slug] + [f"{slug}{number}" for number in range(2, 100)]
+    for candidate in candidates:
+        name = candidate[:20].rstrip("-_")
+        if (
+            valid_alias(name)
+            and name not in RESERVED_ALIASES
+            and name.casefold() not in taken
+        ):
+            return name
+    return ""
+
+
+def _alias_suggestions(app: App, limit: int = 5) -> list[tuple[str, str, int]]:
+    """Sites abertos ao menos 3 vezes e ainda sem atalho."""
+    shortcuts = app.data.get("atalhos", {}) or {}
+    taken = {str(name).casefold() for name in shortcuts}
+    targets = {str(url).casefold() for url in shortcuts.values()}
+    best: dict[str, dict[str, Any]] = {}
+    history = app.data.get("historico", []) or []
+    for entry in history:
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url", "")).strip()
+        if not url or url.casefold() in targets or search_query(url):
+            continue
+        try:
+            frequency = int(entry.get("frequencia", 1) or 1)
+        except (TypeError, ValueError, OverflowError):
+            frequency = 1
+        key = url.casefold()
+        current = best.get(key)
+        if current is None or frequency > int(current["freq"]):
+            best[key] = {"url": url, "freq": frequency}
+    ranked = sorted(
+        best.values(), key=lambda item: (-int(item["freq"]), str(item["url"]))
+    )
+    suggestions: list[tuple[str, str, int]] = []
+    for item in ranked:
+        if int(item["freq"]) < 3:
+            break
+        name = _suggested_alias_name(str(item["url"]), taken)
+        if not name:
+            continue
+        taken.add(name)
+        suggestions.append((name, str(item["url"]), int(item["freq"])))
+        if len(suggestions) >= limit:
+            break
+    return suggestions
+
+
+def _list_alias_suggestions(app: App) -> int:
+    suggestions = _alias_suggestions(app)
+    app.ui.section(
+        "Atalhos sugeridos",
+        f"{len(suggestions)} sugest" + ("ão" if len(suggestions) == 1 else "ões"),
+    )
+    if not suggestions:
+        app.ui.empty(
+            "Nenhuma sugestão por enquanto.",
+            "Abra um site ao menos 3 vezes e volte aqui.",
+        )
+        return 0
+    app.ui.table(
+        ["Atalho sugerido", "Destino", "Usos"],
+        [[name, label(url), f"{frequency}x"] for name, url, frequency in suggestions],
+    )
+    dot = app.ui.symbol("·", "-")
+    app.ui.hint(f"Crie com: atalhos add <nome> <site>  {dot}  mínimo de 3 aberturas")
     return 0
 
 
@@ -635,13 +877,15 @@ def cmd_aliases(app: App, args: list[str]) -> int:
             app.ui.error("Uso: termsearch atalhos remover <nome>")
             return 2
         return _remove_alias(app, args[1])
+    if sub in ("sugeridos", "sugestões", "sugestoes", "sugerir"):
+        return _list_alias_suggestions(app)
     if sub in ("listar", "lista", "ls"):
         return _list_aliases(app, " ".join(args[1:]).strip())
     if len(args) == 1:
         return _list_aliases(app, args[0])
     app.ui.error(
         "Uso: termsearch atalhos [listar [filtro]] | "
-        "add <nome> <site> | remover <nome>"
+        "add <nome> <site> | remover <nome> | sugeridos"
     )
     return 2
 
@@ -677,6 +921,17 @@ def cmd_clear(app: App, args: list[str]) -> int:
 
 
 def _render_searches(app: App, entries: list[dict], query: str = "") -> None:
+    if not app.interactive:
+        rows = [
+            [
+                str(index),
+                str(entry.get("texto", "")),
+                format_date(str(entry.get("data", ""))),
+            ]
+            for index, entry in enumerate(entries, 1)
+        ]
+        app.ui.table(["#", "Pesquisa", "Quando"], rows)
+        return
     for index, entry in enumerate(entries, 1):
         app.ui.list_item(
             index,
@@ -743,6 +998,249 @@ def cmd_searches(app: App, args: list[str]) -> int:
     return _offer_search(app, entries)
 
 
+def _render_motors(app: App, engines: list[tuple[str, str, str]]) -> None:
+    app.ui.table(
+        ["Prefixo", "Motor", "Modelo"],
+        [[f"{prefix}:", name, url] for prefix, name, url in engines],
+    )
+
+
+def cmd_motors(app: App, args: list[str]) -> int:
+    """Lista, adiciona e remove motores de busca por prefixo."""
+    config = app.data.setdefault("config", {})
+    customs = config.setdefault("motores_customizados", {})
+    sub = normalize_command(args[0]) if args else ""
+
+    if not args or sub in ("listar", "lista", "ls"):
+        engines = [
+            (prefix, str(info.get("nome", prefix)), str(info.get("url", "")))
+            for prefix, info in DEFAULT_PREFIX_SEARCHES.items()
+        ]
+        engines += [
+            (prefix, str(info.get("nome", prefix)), str(info.get("url", "")))
+            for prefix, info in customs.items()
+        ]
+        engines.sort(key=lambda row: row[0])
+        app.ui.section(
+            "Motores de busca",
+            f"{len(engines)} prefixo" + ("s" if len(engines) != 1 else ""),
+        )
+        _render_motors(app, engines)
+        dot = app.ui.symbol("·", "-")
+        app.ui.hint(
+            f"Usar: yt: termo  {dot}  "
+            "Adicionar: motores add prefixo https://site/busca?q={q}"
+        )
+        return 0
+
+    if sub in ("add", "adicionar", "novo", "criar"):
+        if len(args) not in (3, 4):
+            app.ui.error(
+                "Uso: termsearch motores add <prefixo> <url com {q}> [nome]"
+            )
+            return 2
+        prefix = args[1].strip().casefold()
+        template = args[2].strip()
+        name = clean_text(" ".join(args[3:])) if len(args) == 4 else ""
+        cleaned = sanitize_search_engines(
+            {prefix: {"nome": name, "url": template}}
+        )
+        if prefix not in cleaned:
+            app.ui.error(
+                "Prefixo ou modelo inválido. Use http(s) e exatamente "
+                "um {q} na URL."
+            )
+            return 2
+        customs[prefix] = cleaned[prefix]
+        if not app.save():
+            return 1
+        app.ui.success(f'Motor "{prefix}" salvo: {cleaned[prefix]["nome"]}.')
+        app.ui.hint(f"Teste com: termsearch {prefix}: seu termo")
+        return 0
+
+    if sub in ("remover", "rm", "apagar", "excluir"):
+        if len(args) != 2:
+            app.ui.error("Uso: termsearch motores remover <prefixo>")
+            return 2
+        prefix = args[1].strip().casefold()
+        if prefix not in customs:
+            app.ui.warning(f'Não existe motor personalizado "{prefix}".')
+            return 1
+        del customs[prefix]
+        if not app.save():
+            return 1
+        app.ui.success(f'Motor personalizado "{prefix}" removido.')
+        return 0
+
+    app.ui.error(
+        "Uso: termsearch motores [listar] | add <prefixo> <url com {q}> "
+        "| remover <prefixo>"
+    )
+    return 2
+
+
+def _local_candidates(app: App) -> list[dict]:
+    """Reúne histórico, favoritos, atalhos e pesquisas para a busca global."""
+    shortcuts = app.data.get("atalhos", {})
+    favorites = [entry for entry in app.data.get("favoritos", []) if isinstance(entry, dict)]
+    favorite_urls_set = {
+        str(entry.get("url", "")).casefold() for entry in favorites
+    }
+    candidates: list[dict] = []
+    for entry in favorites:
+        url = str(entry.get("url", ""))
+        candidates.append(
+            {
+                "tipo": "favorito",
+                "titulo": str(entry.get("rotulo") or label(url)),
+                "text": f"{entry.get('rotulo', '')} {label(url)} {url}",
+                "url": url,
+                "data": str(entry.get("data", "")),
+                "frequencia": int(entry.get("frequencia", 1) or 1),
+                "last_used": entry.get("data"),
+            }
+        )
+    for entry in unique_recent(app.data.get("historico", []), limit=None):
+        url = str(entry.get("url", ""))
+        if url.casefold() in favorite_urls_set:
+            continue
+        candidates.append(
+            {
+                "tipo": "histórico",
+                "titulo": str(entry.get("rotulo") or label(url)),
+                "text": f"{entry.get('rotulo', '')} {label(url)} {url}",
+                "url": url,
+                "data": str(entry.get("data", "")),
+                "frequencia": int(entry.get("frequencia", 1) or 1),
+                "last_used": entry.get("data"),
+            }
+        )
+    for name, url in shortcuts.items():
+        candidates.append(
+            {
+                "tipo": "atalho",
+                "titulo": f"{name}  {label(url)}",
+                "text": f"{name} {label(url)} {url}",
+                "url": url,
+                "atalho": name,
+                "frequencia": 1,
+            }
+        )
+    for entry in unique_searches(app.data.get("pesquisas", []), limit=None):
+        text = str(entry.get("texto", ""))
+        candidates.append(
+            {
+                "tipo": "pesquisa",
+                "titulo": text,
+                "text": text,
+                "url": "",
+                "data": str(entry.get("data", "")),
+                "frequencia": int(entry.get("frequencia", 1) or 1),
+                "last_used": entry.get("data"),
+            }
+        )
+    return candidates
+
+
+def _render_find(app: App, items: list[dict], query: str) -> None:
+    symbols = {
+        "favorito": app.ui.symbol("★", "*"),
+        "histórico": app.ui.symbol("↺", "<"),
+        "atalho": app.ui.symbol("⌁", ">"),
+        "pesquisa": app.ui.symbol("⌕", "?"),
+    }
+    for index, item in enumerate(items, 1):
+        kind = str(item.get("tipo", "item"))
+        mark = symbols.get(kind, "-")
+        detail = kind
+        date = format_date(str(item.get("data", "")))
+        if date:
+            detail += f"  {date}"
+        app.ui.list_item(
+            index,
+            str(item.get("titulo", "")),
+            meta=f"{mark} {detail}",
+            query=query,
+        )
+
+
+def _offer_find(app: App, items: list[dict]) -> int:
+    if not app.interactive or not items:
+        return 0
+    if (
+        is_tty(getattr(app.ui, "stdin", None))
+        and is_tty(app.ui.stream)
+    ):
+        nav = Navigator(
+            items,
+            title="Busca local",
+            stdin=app.ui.stdin,
+            stdout=app.ui.stream,
+            unicode=app.ui.unicode,
+            match=lambda item, text: fold(text) in fold(str(item.get("text", ""))),
+            render=lambda item, number: (
+                f"{number:>3}  [{item.get('tipo')}] {item.get('titulo')}"
+            ),
+            footer="Enter abrir",
+        )
+        selected = nav.run()
+        if selected is None:
+            return 0
+        return _run_find_item(app, items[selected])
+    response = app.ui.ask(
+        "\n  Número para abrir (Enter para voltar): "
+    ).strip()
+    if not response:
+        return 0
+    if not response.isdigit() or not 1 <= int(response) <= len(items):
+        app.ui.warning("Número inválido.")
+        return 1
+    return _run_find_item(app, items[int(response) - 1])
+
+
+def _run_find_item(app: App, item: dict) -> int:
+    if item.get("tipo") == "pesquisa":
+        return _search(app, str(item.get("titulo", "")))
+    return _open_one(app, str(item.get("url", "")))
+
+
+def cmd_find(app: App, args: list[str]) -> int:
+    """Busca global por histórico, favoritos, atalhos e pesquisas locais."""
+    query = clean_text(" ".join(args))
+    if not query:
+        app.ui.error("Diga o que buscar.")
+        app.ui.hint('Exemplo: termsearch buscar python')
+        return 2
+    candidates = _local_candidates(app)
+    if not candidates:
+        app.ui.empty(
+            "Ainda não há dados locais para buscar.",
+            "Abra sites, pesquise ou crie atalhos primeiro.",
+        )
+        return 0
+    ranked = rank_candidates(query, candidates, limit=20)
+    if not ranked:
+        app.ui.empty(
+            f'Nada encontrado para "{query}".',
+            "Tente parte do nome, um atalho ou pesquise na web: "
+            f'termsearch pesquisar "{query}"',
+        )
+        return 0
+    app.ui.section(
+        "Busca local",
+        f'{len(ranked)} resultado' + ("s" if len(ranked) != 1 else ""),
+    )
+    _render_find(app, ranked, query)
+    kinds = {str(item.get("tipo")) for item in ranked}
+    dot = app.ui.symbol("·", "-")
+    app.ui.hint(
+        "Tipos: "
+        + ", ".join(sorted(kinds))
+        + f"  {dot}  Enter ou número para abrir"
+    )
+    return _offer_find(app, ranked)
+
+
 _HANDLERS = {
     "help": _show_help,
     "version": _show_version,
@@ -754,5 +1252,7 @@ _HANDLERS = {
     "config": cmd_config,
     "clear": cmd_clear,
     "search": cmd_search,
+    "find": cmd_find,
     "searches": cmd_searches,
+    "motors": cmd_motors,
 }

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 APP_NAME = "TermSearch"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 DESCRIPTION = "Abra qualquer site direto do terminal."
 
 DATA_DIR_ENV = "TERMSEARCH_DATA_DIR"
@@ -33,7 +33,12 @@ DEFAULT_SHORTCUTS = {
 DEFAULT_CONFIG = {
     "navegador": "padrao",
     "motor_busca": "google",
+    "motores_customizados": {},
+    "tema": "escuro",
+    "animacoes": "on",
 }
+
+DATA_VERSION = 3
 
 SEARCH_ENGINES = {
     "google": {
@@ -44,6 +49,20 @@ SEARCH_ENGINES = {
         "nome": "DuckDuckGo",
         "url": "https://duckduckgo.com/?q={consulta}",
     },
+}
+
+DEFAULT_PREFIX_SEARCHES = {
+    "g": {"nome": "Google", "url": "https://www.google.com/search?q={q}"},
+    "ddg": {"nome": "DuckDuckGo", "url": "https://duckduckgo.com/?q={q}"},
+    "bing": {"nome": "Bing", "url": "https://www.bing.com/search?q={q}"},
+    "brave": {"nome": "Brave", "url": "https://search.brave.com/search?q={q}"},
+    "yt": {"nome": "YouTube", "url": "https://www.youtube.com/results?search_query={q}"},
+    "gh": {"nome": "GitHub", "url": "https://github.com/search?q={q}"},
+    "w": {"nome": "Wikipédia", "url": "https://pt.wikipedia.org/w/index.php?search={q}"},
+    "so": {"nome": "Stack Overflow", "url": "https://stackoverflow.com/search?q={q}"},
+    "maps": {"nome": "Google Maps", "url": "https://www.google.com/maps/search/{q}"},
+    "gi": {"nome": "Google Imagens", "url": "https://www.google.com/search?tbm=isch&q={q}"},
+    "ml": {"nome": "Mercado Livre", "url": "https://lista.mercadolivre.com.br/{q}"},
 }
 
 # Navegadores conhecidos. Os caminhos do Windows são relativos às variáveis
@@ -131,8 +150,10 @@ COMMAND_ALIASES = {
     "aliases": ("atalho", "atalhos"),
     "config": ("config", "configuracao", "configuracoes"),
     "clear": ("limpar",),
-    "search": ("pesquisar", "pesquisa", "buscar", "search"),
+    "search": ("pesquisar", "pesquisa", "search"),
+    "find": ("buscar", "busca", "procurar", "find"),
     "searches": ("pesquisas", "buscas"),
+    "motors": ("motores", "motor"),
 }
 
 MENU_QUIT = ("q", "sair", "exit", "quit", "0")
