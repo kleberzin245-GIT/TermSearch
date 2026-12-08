@@ -198,6 +198,20 @@ class AliasCommandTests(CommandTestCase):
         self.assertEqual(dispatch(helper.app, ["atalhos", "sugeridos"]), 0)
         self.assertIn("Nenhuma sugestão", helper.output())
 
+    def test_stats_shows_counts_and_top(self):
+        helper = self.make()
+        for _ in range(3):
+            append_history(helper.app.data, "https://python.org", "python.org")
+        append_search(helper.app.data, "python asyncio")
+        helper.stream.seek(0)
+        helper.stream.truncate(0)
+        self.assertEqual(dispatch(helper.app, ["stats"]), 0)
+        output = helper.output()
+        self.assertIn("ESTATÍSTICAS", output)
+        self.assertIn("python.org", output)
+        self.assertIn("3x", output)
+        self.assertIn("Pesquisas", output)
+
 
 class ConfigCommandTests(CommandTestCase):
     def test_noninteractive_summary(self):

@@ -28,6 +28,7 @@ from .data import (
 from .interactive import Navigator, is_tty
 from .settings import cmd_config, engine_name as _engine_name
 from .smart_search import interpret_input, rank_candidates
+from .visual import truncate
 from .sites import (
     Target,
     build_search_url,
@@ -356,6 +357,7 @@ def _show_help(app: App, args: list[str]) -> int:
     app.ui.help_row("termsearch config animacoes off", "desliga animações")
     app.ui.help_row("termsearch motores", "lista motores e prefixos")
     app.ui.help_row("termsearch limpar", "apaga histórico e pesquisas")
+    app.ui.help_row("termsearch stats", "estatísticas dos seus dados")
     app.ui.help_row("termsearch ajuda", "mostra esta ajuda")
     app.ui.help_row("termsearch --version", "mostra a versão")
 
@@ -890,6 +892,67 @@ def cmd_aliases(app: App, args: list[str]) -> int:
     return 2
 
 
+def _stats_bytes(total: int) -> str:
+    if total >= 1024 * 1024:
+        return f"{total / (1024 * 1024):.1f} MB"
+    if total >= 1024:
+        return f"{total / 1024:.0f} KB"
+    return f"{total} B"
+
+
+def cmd_stats(app: App, args: list[str]) -> int:
+    """Resumo dos dados locais: contagens, arquivo e sites mais abertos."""
+    if args:
+        app.ui.error("Uso: termsearch stats")
+        return 2
+    history = app.data.get("historico", [])
+    if not isinstance(history, list):
+        history = []
+    searches = app.data.get("pesquisas", [])
+    if not isinstance(searches, list):
+        searches = []
+    favorites = app.data.get("favoritos", [])
+    if not isinstance(favorites, list):
+        favorites = []
+    shortcuts = app.data.get("atalhos", {})
+    if not isinstance(shortcuts, dict):
+        shortcuts = {}
+    unique = unique_recent(history, limit=None) if history else []
+    top: dict[str, int] = {}
+    for entry in history:
+        if not isinstance(entry, dict):
+            continue
+        url = str(entry.get("url", "")).strip()
+        if not url:
+            continue
+        try:
+            frequency = max(1, int(entry.get("frequencia", 1) or 1))
+        except (TypeError, ValueError, OverflowError):
+            frequency = 1
+        top[url] = max(top.get(url, 0), frequency)
+    ranked = sorted(top.items(), key=lambda item: (-item[1], item[0].casefold()))[:5]
+    try:
+        size = app.store.path.stat().st_size
+    except OSError:
+        size = 0
+    app.ui.section("Suas estatísticas", "dados locais")
+    app.ui.write(f"  {'Histórico':<14} {len(history)} abertura(s)")
+    app.ui.write(f"  {'Sites únicos':<14} {len(unique)}")
+    app.ui.write(f"  {'Pesquisas':<14} {len(searches)}")
+    app.ui.write(f"  {'Favoritos':<14} {len(favorites)}")
+    app.ui.write(f"  {'Atalhos':<14} {len(shortcuts)}")
+    app.ui.write(
+        f"  {'Arquivo':<14} {truncate(pretty_path(app.store.path), max(10, app.ui.width - 34))} ({_stats_bytes(size)})"
+    )
+    if ranked:
+        app.ui.blank()
+        app.ui.write("  " + app.ui.style("MAIS USADOS", "accent", "bold"))
+        for url, frequency in ranked:
+            app.ui.write(f"    {truncate(label(url), max(10, app.ui.width - 12))} — {frequency}x")
+    app.ui.hint("Tudo fica só no seu computador :)")
+    return 0
+
+
 def cmd_clear(app: App, args: list[str]) -> int:
     history = app.data.get("historico", [])
     searches = app.data.get("pesquisas", [])
@@ -1255,4 +1318,5 @@ _HANDLERS = {
     "find": cmd_find,
     "searches": cmd_searches,
     "motors": cmd_motors,
+    "stats": cmd_stats,
 }

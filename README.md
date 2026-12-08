@@ -10,7 +10,7 @@ abre o navegador e guarda tudo localmente — **sem conta, sem nuvem, sem compli
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/downloads/)
 [![Versão](https://img.shields.io/badge/Vers%C3%A3o-2.1.0-0891B2?style=for-the-badge)](CHANGELOG.md)
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-16A34A?style=for-the-badge)](LICENSE)
-[![Testes](https://img.shields.io/badge/Testes-204%20passando-22C55E?style=for-the-badge)](#testes)
+[![Testes](https://img.shields.io/badge/Testes-205%20passando-22C55E?style=for-the-badge)](#testes)
 [![Dependências](https://img.shields.io/badge/Depend%C3%AAncias-0-334155?style=for-the-badge)](pyproject.toml)
 
 [**Instalação**](#instalação) · [**Uso rápido**](#uso-rápido) · [**Busca inteligente**](#busca-inteligente) · [**Comandos**](#comandos) · [**Temas**](#temas-e-aparência) · [**FAQ**](#perguntas-frequentes)
@@ -246,6 +246,7 @@ Depois de uma lista, use as setas e Enter ou digite o número do item.
 | `termsearch motores add <prefixo> <url> [nome]` | Cria um prefixo de busca |
 | `termsearch motores remover <prefixo>` | Remove um prefixo personalizado |
 | `termsearch limpar [sim]` | Apaga histórico e pesquisas; favoritos e atalhos ficam |
+| `termsearch stats` | Estatísticas dos seus dados locais |
 
 ### Configuração e ajuda
 
